@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Calvary Staff Tasks</title>
+  <meta name="theme-color" content="#14212e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Staff Tasks">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <style>
+    html, body { margin: 0; height: 100%; background: #14212e; overflow: hidden; }
+    body { font: 15px/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #101828; }
+    #app { position: fixed; inset: env(safe-area-inset-top) 0 0 0; width: 100%; height: calc(100% - env(safe-area-inset-top)); border: 0; background: #fff; }
+    .tip { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; background: #14212e; color: #fff; border-radius: 14px; padding: 14px 44px 14px 16px; box-shadow: 0 16px 40px -12px rgba(0,0,0,.5); }
+    .tip b { color: #7fd8f2; }
+    .tip button { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #fff; font-size: 20px; cursor: pointer; }
+    .sheet { position: fixed; inset: 0; z-index: 10; background: rgba(16,24,40,.55); display: grid; place-items: end center; padding: 16px; }
+    .sheet > div { background: #fff; border-radius: 16px; max-width: 420px; width: 100%; padding: 22px 20px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 24px 60px -20px rgba(0,0,0,.5); }
+    .sheet h2 { margin: 0 0 6px; font-size: 19px; }
+    .sheet p { margin: 0 0 18px; color: #475467; }
+    .sheet .row { display: flex; gap: 10px; }
+    .sheet button { flex: 1; border: 0; border-radius: 10px; padding: 13px; font: inherit; font-weight: 600; cursor: pointer; }
+    .sheet .go { background: #00819e; color: #fff; }
+    .sheet .no { background: #eef1f4; color: #344054; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <iframe id="app" title="Calvary Staff Tasks" allow="clipboard-read; clipboard-write"></iframe>
+
+  <div class="tip" id="installTip" hidden>
+    <span>Put Staff Tasks on your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. That's also how notifications work on iPhone.</span>
+    <button type="button" aria-label="Close" id="installTipClose">×</button>
+  </div>
+
+  <div class="sheet" id="askSheet" hidden role="dialog" aria-modal="true" aria-labelledby="askTitle">
+    <div>
+      <h2 id="askTitle">Turn on notifications?</h2>
+      <p>We'll let you know when someone gives you a task, mentions you, or a Planning Center card is waiting on you. Your phone will ask you to confirm.</p>
+      <div class="row"><button type="button" class="no" id="askNo">Not now</button><button type="button" class="go" id="askYes">Turn on</button></div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js"></script>
+  <script>
+  (function () {
+    var C = self.CALVARY_CONFIG;
+    var frame = document.getElementById('app');
+    var ua = navigator.userAgent;
+    var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    var here = location.origin + location.pathname;
+    var label = ios ? (/iPad/.test(ua) || navigator.maxTouchPoints > 1 && !/iPhone/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'Computer';
+
+    // The app itself, with whatever the link asked for (?task=..., ?view=pco).
+    frame.src = C.appUrl + location.search;
+
+    // Tip for iPhone and iPad users still in Safari.
+    var tip = document.getElementById('installTip');
+    if (ios && !standalone && !localStorage.getItem('tipClosed')) tip.hidden = false;
+    document.getElementById('installTipClose').onclick = function () { tip.hidden = true; localStorage.setItem('tipClosed', '1'); };
+
+    // Notifications.
+    var supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && typeof firebase !== 'undefined';
+    var messaging = null, reg = null;
+    var ready = supported ? navigator.serviceWorker.register('firebase-messaging-sw.js').then(function (r) {
+      reg = r;
+      firebase.initializeApp(C.firebase);
+      messaging = firebase.messaging();
+      // While the app is open, show the notification ourselves (the browser only does it when closed).
+      messaging.onMessage(function (p) {
+        var n = (p && p.notification) || {};
+        var link = p && p.fcmOptions && p.fcmOptions.link;
+        reg.showNotification(n.title || 'Calvary Staff Tasks', { body: n.body || '', icon: 'icons/icon-192.png', tag: n.tag, data: { link: link } });
+      });
+      return navigator.serviceWorker.ready;
+    }).catch(function (e) { console.warn('Notifications unavailable:', e); supported = false; }) : Promise.resolve();
+
+    function permission() {
+      if (!supported) return 'unsupported';
+      return Notification.permission; // default, granted, denied
+    }
+    function token() {
+      return ready.then(function () {
+        if (!messaging) throw new Error('Notifications aren\u2019t available on this device.');
+        return messaging.getToken({ vapidKey: C.vapidKey, serviceWorkerRegistration: reg });
+      });
+    }
+
+    var appWindow = null;
+    function tell(msg) { if (appWindow) appWindow.postMessage(Object.assign({ calvary: true }, msg), '*'); }
+    function fromApp(e) { return /^https:\/\/[\w-]+\.script\.googleusercontent\.com$/.test(e.origin) || /^https:\/\/[\w.-]+\.googleusercontent\.com$/.test(e.origin); }
+
+    window.addEventListener('message', function (e) {
+      var m = e.data;
+      if (!m || m.calvary !== true || !fromApp(e)) return;
+      appWindow = e.source;
+      if (m.type === 'hello') {
+        var info = { type: 'door', url: here, label: label, push: permission(), needsInstall: ios && !standalone, token: '' };
+        if (info.push === 'granted') ready.then(token).then(function (t) { info.token = t || ''; tell(info); }).catch(function () { tell(info); });
+        else ready.then(function () { info.push = permission(); tell(info); });
+      }
+      if (m.type === 'push-on') document.getElementById('askSheet').hidden = false;
+      if (m.type === 'push-off' && messaging) messaging.deleteToken().catch(function () {});
+    });
+
+    // The phone only shows its permission prompt after a tap on this page, so the question is asked here.
+    document.getElementById('askNo').onclick = function () {
+      document.getElementById('askSheet').hidden = true;
+      tell({ type: 'push-error', message: 'Notifications weren\u2019t turned on.' });
+    };
+    document.getElementById('askYes').onclick = function () {
+      document.getElementById('askSheet').hidden = true;
+      if (!supported) { tell({ type: 'push-error', message: 'This browser can\u2019t show notifications.' }); return; }
+      Notification.requestPermission().then(function (p) {
+        if (p !== 'granted') { tell({ type: 'push-error', denied: p === 'denied', message: 'Notifications are blocked. You can allow them in your device settings.' }); return; }
+        return token().then(function (t) {
+          if (!t) throw new Error('No token');
+          tell({ type: 'push-token', token: t });
+        });
+      }).catch(function (e) { tell({ type: 'push-error', message: 'Couldn\u2019t turn on notifications: ' + (e && e.message || e) }); });
+    };
+  })();
+  </script>
+</body>
+</html>
