@@ -16,6 +16,8 @@
     html, body { margin: 0; height: 100%; background: #14212e; overflow: hidden; }
     body { font: 15px/1.45 -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; color: #101828; }
     #app { position: fixed; inset: env(safe-area-inset-top) 0 0 0; width: 100%; height: calc(100% - env(safe-area-inset-top)); border: 0; background: #fff; }
+    /* Opened from an iPhone's Home Screen, 100% leaves out the status bar and an empty band shows at the bottom. */
+    @media (display-mode: standalone) { #app { height: calc(100vh - env(safe-area-inset-top)); } }
     .tip { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; background: #14212e; color: #fff; border-radius: 14px; padding: 14px 44px 14px 16px; box-shadow: 0 16px 40px -12px rgba(0,0,0,.5); }
     .tip b { color: #7fd8f2; }
     .tip button { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: #fff; font-size: 20px; cursor: pointer; }
